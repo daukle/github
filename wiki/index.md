@@ -80,7 +80,7 @@ there.
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory. `{version}` is interpolated |
+| `files` | the files to upload, each spelled exactly, relative to that derived directory and inside the project. `{version}`, `{os}` and `{arch}` are interpolated |
 | `tag` | the tag to create or add to. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the environment variable holding the token, never a token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |

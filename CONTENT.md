@@ -82,7 +82,7 @@ manifest's own `version`. An asterisk is refused with that sentence rather than 
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory |
+| `files` | the files to upload, each spelled exactly, relative to that derived directory and inside the project. Takes `{version}`, and `{os}` and `{arch}` as daukle spells the host |
 | `tag` | the tag to create or add to, `{version}` interpolated. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the variable holding the token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |

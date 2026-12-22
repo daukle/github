@@ -57,6 +57,7 @@ daukle.source{
 --- the API itself. The publishing spec records that as model B and measured
 --- the three core gaps model A would need.
 local gh = daukle.require("lib/gh")
+local files = daukle.require("lib/files")
 
 local KEYS = { "repo", "tokenEnv", "tag", "files", "notes" }
 
@@ -99,33 +100,21 @@ local function refuse_a_repo_that_is_not_owner_name(name, repo)
   end
 end
 
---[[ daukle never runs a shell, so a "*" reaches gh as a literal asterisk and it
-     reports a file it cannot find. The mistake is what the shape invites, so it
-     is answered here rather than by the tool. ]]
-local function refuse_a_glob(name, path)
-  if path:find("*", 1, true) ~= nil then
-    error('publish.' .. name .. '.files holds "' .. path .. '", and there are no globs here:'
-          .. ' daukle runs no shell, so spell every file and interpolate a version with'
-          .. ' {version}', 0)
-  end
+local function raise(problem)
+  if problem ~= nil then error(problem, 0) end
 end
 
-local function files_of(name, config, version)
-  local declared = config.files
-  if type(declared) ~= "table" or #declared == 0 then
-    error('publish.' .. name .. ' needs a "files" list naming at least one file to upload:'
-          .. ' a release with no asset is not a publish', 0)
-  end
-  local files = {}
-  for index = 1, #declared do
-    local path = declared[index]
-    if type(path) ~= "string" or path == "" then
-      error('publish.' .. name .. '.files[' .. index .. '] must be a file path', 0)
-    end
-    refuse_a_glob(name, path)
-    files[index] = substitute_version(path, version)
-  end
-  return files
+local function paths_of(context)
+  local publisher = "publish." .. context.publish.name
+  local found, problem = files.read{
+    publisher = publisher, key = "files", declared = context.publish.config.files, version = context.version,
+    host = context.host, directory = "build/daukle/" .. context.toolchain.name,
+  }
+  raise(problem)
+  raise(files.repeated_name(publisher, { found }))
+  local paths = {}
+  for index, file in ipairs(found) do paths[index] = file.path end
+  return paths
 end
 
 local function token_of(name, config)
@@ -186,9 +175,9 @@ daukle.publisher{
     -- a job that hangs rather than one that fails, so there is always a note.
     local notes = optional_publish_string(name, config, "notes",
                                           context.project .. " " .. context.version)
-    local files = files_of(name, config, context.version)
+    local paths = paths_of(context)
     local token = token_of(name, config)
 
-    publish_to_a_release(provision_gh(context), repo, tag, notes, files, token)
+    publish_to_a_release(provision_gh(context), repo, tag, notes, paths, token)
   end,
 }

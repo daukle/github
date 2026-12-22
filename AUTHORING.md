@@ -1,6 +1,6 @@
 # Authoring notes
 
-`plugin.lua` and `lib/gh.lua` are the whole plugin, published together as one tar asset and acquired
+`plugin.lua` and `lib/` are the whole plugin, published together as one tar asset and acquired
 by a `[plugins]` table entry naming `daukle/github@<range>`. **One chunk holds two capabilities**:
 the `github-releases` SOURCE and the `github-release` PUBLISHER. Until `1.1.0` the publisher was its
 own repository, `daukle/github-release`, because core refused a source beside `exec`; `daukle 0.8.0`
