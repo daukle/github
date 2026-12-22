@@ -70,7 +70,9 @@ local function new(options)
 
   respond["list"] = function()
     local text = {}
-    for index, release in ipairs(fake.listings[counts["list"]] or fake.releases) do text[index] = line_of(release) end
+    for _, release in ipairs(fake.listings[counts["list"]] or fake.releases) do
+      if not release.has_lost_its_tag then text[#text + 1] = line_of(release) end
+    end
     return answer(0, table.concat(text))
   end
 
@@ -128,6 +130,7 @@ local function new(options)
     local _, release = release_in(argv)
     if release == nil then return not_found() end
     if field(argv, "draft") == "false" then release.isDraft = false end
+    release.has_lost_its_tag = release.isDraft and field(argv, "tag_name") == nil
     release.title = field(argv, "name") or release.title
     release.notes = field(argv, "body") or release.notes
     return answer(0)

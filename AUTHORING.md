@@ -176,6 +176,11 @@ takes out again. A host that uploads its file anew gives it a new id, so an id t
 `close` belongs to an earlier run. Nothing is deleted, and re-running only the failed jobs keeps the
 files of the others.
 
+**Two things GitHub does to a change of a draft**, measured 2026-12-22 with three runners. A `PATCH` that
+does not name the tag takes it away and makes it `untagged-<hash>`, so every change names it. When
+several hosts publish one draft in the same second, one gets a 200 and another a bare 422, so a
+refused publish is looked at before it counts.
+
 **Everything goes through `gh api` by release id** (`lib/api.lua`). `gh release` finds a release by its
 tag, and while several hosts each have a draft it uploads to any of them.
 

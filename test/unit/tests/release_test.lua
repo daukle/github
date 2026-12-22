@@ -66,7 +66,7 @@ return {
       or expect.equal(fake.calls[9], "api --method POST https://uploads.github.com/" .. PATH .. "/101/assets"
                                      .. "?name=a.jar&label=a.jar%20%28linux%20x86_64%29 --input out/a.jar"
                                      .. " --header Content-Type: application/octet-stream --silent")
-      or expect.equal(fake.calls[14], "api --method PATCH " .. PATH .. "/101 --silent -F draft=false -f name=")
+      or expect.equal(fake.calls[14], "api --method PATCH " .. PATH .. "/101 --silent -f tag_name=1.0.0 -F draft=false -f name=")
       or expect.equal(fake.calls[15], "api --method GET " .. PATH .. "/tags/1.0.0 --jq " .. api.FIELDS .. " | tojson")
   end),
   case("alone: adds a file to a release, without waiting", function()
@@ -161,7 +161,7 @@ return {
   end),
   case("the race: gives its draft up before it looks at the files", function()
     local fake = github.new{ before = { ["create 1"] = function(self) self.releases[1] = opened_by("macos aarch64") end } }
-    return publish(fake) or expect.equal(fake.calls[8], "api --method PATCH " .. PATH .. "/101 --silent -f name=1.0.0 (given up)")
+    return publish(fake) or expect.equal(fake.calls[8], "api --method PATCH " .. PATH .. "/101 --silent -f tag_name=1.0.0 -f name=1.0.0 (given up)")
       or expect.equal({ fake.kinds[9], fake.kinds[10] }, { "read", "remove" })
   end),
   case("the race: a host is not green on a draft given up during its upload", function()
@@ -319,7 +319,7 @@ return {
     local fake = github.new{ releases = { opened() } }
     return publish(fake, "close", nil, { file("daukle.toml", "all hosts") })
       or expect.equal(labels(fake.releases[1]), "daukle.toml (all hosts)") or expect.equal(fake.releases[1].isDraft, false)
-      or called(fake, "api --method PATCH " .. PATH .. "/1 --silent -F draft=false")
+      or called(fake, "api --method PATCH " .. PATH .. "/1 --silent -f tag_name=1.0.0 -F draft=false")
   end),
   case("close: keeps a title a person gave the draft", function()
     local fake = github.new{ releases = { draft("The good release") } }
@@ -357,10 +357,19 @@ return {
     return expect.contains(publish(fake, "close"), '"notes.txt"') or expect.equal(fake.releases[1].isDraft, true)
   end),
   case("close: can be repeated once its release is public", function()
-    local fake = github.new{ releases = { opened() }, answers = { ["change 1"] = github.answer(1, "", "HTTP 502") },
-                             before = { ["change 1"] = function(self) self.releases[1].isDraft = false end } }
+    local fake = github.new{ releases = { opened() } }
     local once = { file("daukle.toml", "all hosts") }
-    return expect.contains(publish(fake, "close", nil, once), "HTTP 502") or publish(fake, "close", nil, once)
+    return publish(fake, "close", nil, once) or publish(fake, "close", nil, once) or expect.equal(count(fake, "change"), 1)
+  end),
+  case("close: a refused publish that landed is a publish", function()
+    local fake = github.new{ releases = { opened() }, answers = { ["change 1"] = REFUSED },
+                             before = { ["change 1"] = function(self) self.releases[1].isDraft = false end } }
+    return publish(fake, "close")
+  end),
+  case("close: a refused publish that did not land is reported in gh's words", function()
+    local fake = github.new{ releases = { opened() }, answers = { ["change 1"] = REFUSED } }
+    return expect.contains(publish(fake, "close"), "could not publish release \"1.0.0\" on example/greeter. gh: Validation Failed")
+      or expect.equal(fake.pauses, SETTLING_LOOKS - 1)
   end),
   case("close: is green on a public release that holds the same once", function()
     local fake = github.new{ releases = { published{ asset("daukle.toml", "all hosts") } } }
