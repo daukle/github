@@ -2,14 +2,18 @@
 
 A **source** and a **publisher** in one plugin. The source says where a producer manifest comes
 from, and fetches it from a GitHub release asset; the publisher ships what a toolchain built as
-assets on a GitHub release. **Both need `1.1.0` and `daukle 0.8.0`**; before that the publisher was
-`daukle/github-release`, and its `[publish.github-release]` block is unchanged.
+assets on a GitHub release. It needs a daukle that has `daukle.digest`; an older one refuses it by
+name.
 
 ## Declaring the source
 
 ```toml
+[resolvers.github]
+url = "https://raw.githubusercontent.com/daukle/daukle/1f515141e06d16eace718a45944a39933611fa39/plugins/github-releases.lua"
+sha256 = "3789865c266eb53fafcf7300d77a24461170c615195d92d0ddf88078c556e23e"
+
 [plugins]
-github = "daukle/github@^1.1"
+github = { resolver = "github", coordinate = "daukle/github@^2.0.0" }
 
 [sources."example/greeter"]
 kind = "github-releases"
@@ -46,10 +50,9 @@ base. Closing it needs either that base or a live test gated behind an environme
 
 ## Declaring the publisher
 
-```toml
-[plugins]
-github = "daukle/github@^1.1"
+The plugin is declared as for the source.
 
+```toml
 [toolchains.java]
 main = "example.Greeter"
 
@@ -80,10 +83,26 @@ there.
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory. `{version}` is interpolated |
+| `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. `{version}`, `{os}` and `{arch}` are interpolated |
+| `once` | files that are the same from every host, uploaded once by the step `close`. `{version}` is interpolated |
 | `tag` | the tag to create or add to. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the environment variable holding the token, never a token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
+
+## Several hosts, one release
+
+Name each host's file apart with `{os}` and `{arch}`. A file's label on the release says which host
+uploaded it, and a host that finds its name taken by another stops. **Two machines of one system and
+architecture are one host here**: the second silently replaces the first's file of the same name.
+
+`DAUKLE_RELEASE_STEP`, set by the workflow, holds the release back until every host has uploaded:
+`open` creates a draft, `upload` adds a host's `files`, `close` adds `once` and publishes. `check`
+builds and looks whether every file is there, without a token and without GitHub. It speaks for this
+publisher only, so name it: `daukle publish` alone still publishes every other destination. Unset, everything is
+published in one go, and a green host means that its files are on the public release.
+
+After each upload the sha256 GitHub reports is compared with the local file, and a difference fails
+the publish.
 
 ## The token
 
@@ -100,8 +119,8 @@ file; an asterisk is refused with that reason rather than passed on.
 ## What it cannot show you
 
 **No test here publishes anything**, so "it uploads" is proven by use and not by the suite: the
-cases assert the exact command from daukle's own trace, against a repository that does not exist.
-`gh` checks the files before it contacts GitHub, so those runs make no network call at all.
+cases run against a repository that does not exist with a token GitHub refuses, and against a GitHub
+made of Lua.
 
 **It pins one `gh`**, not a range: which Gradle or JDK a project builds with is the project's
 decision, while `gh` is this plugin's own implementation detail and nothing you write names it.

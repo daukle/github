@@ -1,0 +1,22 @@
+schema = 1
+project = "example/greeter"
+version = "1.0.0"
+
+[modules]
+
+[toolchains.fixture]
+
+[publish.github-release]
+from = "fixture"
+repo = "daukle/no-such-repository-probe"
+tag = "v{version}"
+once = ["../../../daukle.toml"]
+files = ["greeter.jar", "missing.jar"]
+tokenEnv = "DAUKLE_PUBLISH_NOT_SET_ANYWHERE"
+
+[plugins]
+toolchain = "./fixtures/toolchain.lua"
+publisher = "./plugins"
+
+[tasks."publish:github-release"]
+dependsOn = ["fixture:jar"]

@@ -1,5 +1,6 @@
-daukle.plugin{ api = 2, uses = { "fetch", "cache", "env", "parse", "exec", "provision" },
-              env = { "DAUKLE_TOKEN", "GITHUB_TOKEN" } }
+daukle.plugin{ api = 2, uses = { "fetch", "cache", "env", "parse", "exec", "provision",
+                               "tool", "digest", "json_parse" },
+              env = { "DAUKLE_TOKEN", "GITHUB_TOKEN", "DAUKLE_RELEASE_STEP" } }
 
 --- The replacement is a function so a version containing "%" is not read as a
 --- capture reference, and the extra parentheses drop gsub's match count.
@@ -57,8 +58,10 @@ daukle.source{
 --- the API itself. The publishing spec records that as model B and measured
 --- the three core gaps model A would need.
 local gh = daukle.require("lib/gh")
+local files = daukle.require("lib/files")
+local release = daukle.require("lib/release")
 
-local KEYS = { "repo", "tokenEnv", "tag", "files", "notes" }
+local KEYS = { "repo", "tokenEnv", "tag", "files", "notes", "once" }
 
 local function known_keys()
   return table.concat(KEYS, ", ")
@@ -99,33 +102,31 @@ local function refuse_a_repo_that_is_not_owner_name(name, repo)
   end
 end
 
---[[ daukle never runs a shell, so a "*" reaches gh as a literal asterisk and it
-     reports a file it cannot find. The mistake is what the shape invites, so it
-     is answered here rather than by the tool. ]]
-local function refuse_a_glob(name, path)
-  if path:find("*", 1, true) ~= nil then
-    error('publish.' .. name .. '.files holds "' .. path .. '", and there are no globs here:'
-          .. ' daukle runs no shell, so spell every file and interpolate a version with'
-          .. ' {version}', 0)
-  end
+local function raise(problem)
+  if problem ~= nil then error(problem, 0) end
 end
 
-local function files_of(name, config, version)
-  local declared = config.files
-  if type(declared) ~= "table" or #declared == 0 then
-    error('publish.' .. name .. ' needs a "files" list naming at least one file to upload:'
-          .. ' a release with no asset is not a publish', 0)
-  end
-  local files = {}
-  for index = 1, #declared do
-    local path = declared[index]
-    if type(path) ~= "string" or path == "" then
-      error('publish.' .. name .. '.files[' .. index .. '] must be a file path', 0)
-    end
-    refuse_a_glob(name, path)
-    files[index] = substitute_version(path, version)
-  end
-  return files
+local function read_files(context, key)
+  local found, problem = files.read{
+    publisher = "publish." .. context.publish.name, key = key, declared = context.publish.config[key],
+    version = context.version, host = context.host, directory = "build/daukle/" .. context.toolchain.name,
+  }
+  raise(problem)
+  return found
+end
+
+local function files_of(context)
+  local each = read_files(context, "files")
+  local once = context.publish.config.once ~= nil and read_files(context, "once") or {}
+  raise(files.repeated_name("publish." .. context.publish.name, { each, once }))
+  return each, once
+end
+
+local function step_of_the_run()
+  local step = daukle.env("DAUKLE_RELEASE_STEP")
+  if step == "" then step = nil end
+  raise(release.unknown_step(step))
+  return step
 end
 
 local function token_of(name, config)
@@ -146,28 +147,28 @@ local function provision_gh(context)
   return root:tool(pick.executable)
 end
 
-local function release_exists(tool, repo, tag, token)
-  local probe = daukle.exec(tool, { "release", "view", tag, "--repo", repo },
-                            { check = false, capture = true, env = { GH_TOKEN = token } })
-  return probe.code == 0
+local function pause_on(host)
+  local options = { capture = true, check = false }
+  if host.os == "windows" then
+    daukle.exec(daukle.tool("ping"), { "-n", "3", "127.0.0.1" }, options)
+  else
+    daukle.exec(daukle.tool("sleep"), { "2" }, options)
+  end
 end
 
---[[ Which command runs is the forge's answer and not a key: "create" fails if
-     the release exists and "upload" fails if it does not, so asking the user to
-     state it would be asking them for something gh already knows. --clobber
-     because re-publishing the same asset is the ordinary case for a release
-     that is being added to. ]]
-local function publish_to_a_release(tool, repo, tag, notes, files, token)
-  local options = { env = { GH_TOKEN = token } }
-  if release_exists(tool, repo, tag, token) then
-    local argv = { "release", "upload", tag, "--repo", repo, "--clobber" }
-    for index = 1, #files do argv[#argv + 1] = files[index] end
-    daukle.exec(tool, argv, options)
-    return
-  end
-  local argv = { "release", "create", tag, "--repo", repo, "--notes", notes }
-  for index = 1, #files do argv[#argv + 1] = files[index] end
-  daukle.exec(tool, argv, options)
+local function gh_for(context, token)
+  local tool = provision_gh(context)
+  return {
+    run = function(argv)
+      return daukle.exec(tool, argv, { check = false, capture = true, env = { GH_TOKEN = token } })
+    end,
+    parse = daukle.json_parse,
+    pause = function() pause_on(context.host) end,
+  }
+end
+
+local function digest_each(list)
+  for _, file in ipairs(list) do file.digest = daukle.digest(file.in_project) end
 end
 
 daukle.publisher{
@@ -182,13 +183,16 @@ daukle.publisher{
 
     local tag = substitute_version(optional_publish_string(name, config, "tag", "{version}"),
                                    context.version)
-    -- gh opens an editor when a release is created with no body, which in CI is
-    -- a job that hangs rather than one that fails, so there is always a note.
     local notes = optional_publish_string(name, config, "notes",
                                           context.project .. " " .. context.version)
-    local files = files_of(name, config, context.version)
-    local token = token_of(name, config)
+    local each, once = files_of(context)
+    local step = step_of_the_run()
+    local token = step ~= "check" and token_of(name, config) or nil
 
-    publish_to_a_release(provision_gh(context), repo, tag, notes, files, token)
+    if step ~= "open" and step ~= "close" then digest_each(each) end
+    if step ~= "open" and step ~= "upload" then digest_each(once) end
+    if step == "check" then return end
+    raise(release.publish{ gh = gh_for(context, token), repo = repo, tag = tag, notes = notes, step = step,
+                           host = context.host.os .. " " .. context.host.arch, files = each, once = once })
   end,
 }

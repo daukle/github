@@ -2,15 +2,13 @@
 # Every case runs against a real daukle, and the one that composes a command
 # provisions a real gh. A stub of either would be testing the stub.
 #
-# NOTHING HERE PUBLISHES, on any runner, ever. The composing case points --repo
-# at a repository that does not exist, so the argv is asserted from daukle's own
-# --verbose trace before anything leaves the machine and the call then fails at
-# the API with nothing to have written to.
+# NOTHING HERE PUBLISHES, on any runner, ever. The composing case points at a
+# repository that does not exist, with a token GitHub answers with 401, and
+# asserts the first command from daukle's own --verbose trace. What follows a
+# first look is in test/unit, against a GitHub made of Lua.
 #
 # A case carrying "needs-tools" provisions about 15 MB of gh and is skipped
-# unless DAUKLE_PUBLISH_E2E=1. CI sets it on every runner: composing the right
-# command is the whole of what this plugin does, and a run that skipped it
-# proved only that bad input is refused.
+# unless DAUKLE_PUBLISH_E2E=1, which CI sets on every runner.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -47,6 +45,18 @@ fail() {
   failed=$((failed + 1))
 }
 
+# As daukle spells them, for an expectation holding @OS@ or @ARCH@.
+on_this_host() {
+  case $(uname -s) in
+    Linux) host_os=linux ;;
+    Darwin) host_os=macos ;;
+    *) host_os=windows ;;
+  esac
+  host_arch=$(uname -m)
+  [ "$host_arch" = arm64 ] && host_arch=aarch64
+  sed "s/@OS@/$host_os/g; s/@ARCH@/$host_arch/g"
+}
+
 run_case() {
   case_dir=$1
   name=$(basename "$case_dir")
@@ -62,10 +72,14 @@ run_case() {
   mkdir -p "$(dirname "$sandbox")"
   cp -R "$case_dir" "$sandbox"
   rm -f "$sandbox/expect-error.txt" "$sandbox/expect-output.txt" "$sandbox/needs-tools" \
-        "$sandbox/task"
+        "$sandbox/task" "$sandbox/step"
   mkdir -p "$sandbox/plugins"
   cp "$root/plugin.lua" "$sandbox/plugins/plugin.lua"
   cp -R "$root/lib" "$sandbox/plugins/lib"
+
+  DAUKLE_RELEASE_STEP=
+  [ -f "$case_dir/step" ] && DAUKLE_RELEASE_STEP=$(cat "$case_dir/step")
+  export DAUKLE_RELEASE_STEP
 
   command=publish
   [ -f "$case_dir/task" ] && command=$(cat "$case_dir/task")
@@ -78,7 +92,7 @@ run_case() {
     # ONE clause per file, not several: this greps -F with the whole file as the
     # pattern, and grep reads several lines as alternatives, so a two-line file
     # would assert an OR while reading like an AND.
-    clause=$(cat "$case_dir/expect-error.txt")
+    clause=$(on_this_host < "$case_dir/expect-error.txt")
     if ! grep -qF "$clause" "$sandbox/stderr.txt" "$sandbox/stdout.txt"; then
       echo "--- stderr ---" >&2
       tail -20 "$sandbox/stderr.txt" >&2
@@ -122,6 +136,26 @@ for case_dir in "$root"/test/publish/cases/*/; do
   [ -d "$case_dir" ] || continue
   run_case "${case_dir%/}"
 done
+
+# Pure Lua, run inside daukle through a staged plugin that requires the real
+# lib/, because the sandbox is the only Lua these modules ever run in.
+run_unit() {
+  sandbox="$work/unit"
+  mkdir -p "$sandbox/plugins/unit"
+  cp "$root/test/unit/plugin.lua" "$sandbox/plugins/unit/plugin.lua"
+  cp -R "$root/test/unit/tests" "$sandbox/plugins/unit/tests"
+  cp -R "$root/lib" "$sandbox/plugins/unit/lib"
+  printf 'schema = 1\nproject = "daukle/github-unit"\nversion = "1.0.0"\n\n[modules]\n\n[plugins]\nunit = "./plugins/unit"\n\n[toolchains.unit]\n' \
+    > "$sandbox/daukle.toml"
+  if (cd "$sandbox" && "$daukle" unit:test >stdout.txt 2>stderr.txt); then
+    passed=$((passed + 1))
+  else
+    cat "$sandbox/stderr.txt" >&2
+    fail unit "the message above lists what failed"
+  fi
+}
+
+run_unit
 
 echo "$passed passed, $failed failed, $skipped skipped"
 [ "$failed" -eq 0 ]

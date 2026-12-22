@@ -1,1 +1,1 @@
-args: release create v1.0.0 --repo daukle/no-such-repository-probe --notes [example/greeter 1.0.0] greeter.jar
+args: api --paginate repos/daukle/no-such-repository-probe/releases?per_page=100 --jq [.[] | select(.tag_name == "v1.0.0")

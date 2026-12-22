@@ -1,0 +1,1 @@
+build/daukle/fixture/greeter-1.0.0-@OS@-@ARCH@.jar"

@@ -1,6 +1,6 @@
 # Authoring notes
 
-`plugin.lua` and `lib/gh.lua` are the whole plugin, published together as one tar asset and acquired
+`plugin.lua` and `lib/` are the whole plugin, published together as one tar asset and acquired
 by a `[plugins]` table entry naming `daukle/github@<range>`. **One chunk holds two capabilities**:
 the `github-releases` SOURCE and the `github-release` PUBLISHER. Until `1.1.0` the publisher was its
 own repository, `daukle/github-release`, because core refused a source beside `exec`; `daukle 0.8.0`
@@ -133,13 +133,71 @@ into `plugin.lua`, and it is why this table's shape differs from `daukle/java`'s
 `daukle.require("lib/gh")` needs no entry. `daukle/java` exports `lib/jdks` because `daukle/gradle`
 consumes it; nothing consumes this table, and it is an implementation detail rather than a surface.
 
-## Create versus upload is decided by looking
+## Several hosts and one release (`lib/release.lua`)
 
-`gh release create` fails if the release exists; `gh release upload` fails if it does not. The step
-runs `release view` first with `check = false`, which returns the exit code instead of raising, and
-branches on it. **`check = false` is what makes this possible at all**: there is no `pcall` in the
-sandbox, so a raising exec could not be recovered from and the plugin would have had to ask the user
-which command to run.
+Every call runs with `check = false`, which returns the exit code instead of raising, since the
+sandbox has no `pcall`. A look that fails is reported and nothing is created: guessing "no release"
+would make a second one.
+
+**`gh release create` loses files when several hosts run it, in two ways.** It creates a draft, fills
+it and publishes it. Measured 2026-10-28 with three processes on one machine: whoever publishes
+second fails, and gh deletes its draft with the files in it. Measured 2026-12-22 with three runners:
+when two hosts publish in the same second, **GitHub accepts both, and two releases carry one tag**.
+gh exits 0 on each host, and only one of the releases answers under the tag. That happened in two
+rounds of four, so falling back to `upload` on gh's messages cannot be the whole answer.
+
+So hosts settle on one draft before anything is public:
+
+1. A host that finds no release creates an **empty draft**, titled `<tag> (<os> <arch>)`.
+2. It looks five times in about ten seconds and collects every draft of the tag, until its own was
+   among them. **The oldest, by id, is the one all hosts keep.**
+3. A host whose own draft is younger **gives it up**: it retitles it `<tag> (given up by <host>)`, then reads it by
+   id, and deletes it only when it is empty. A draft that holds a file stays, and the host fails.
+4. Every host uploads to the kept draft and then reads it by id. One given up meanwhile fails the host.
+   Whichever order the two do this in, one of them sees the other.
+5. **Every host publishes the kept draft when its files are there**, not only the one that opened it: that
+   one may be gone, and a draft nobody publishes would be green and not public. Before that no older
+   draft and no published release may stand beside it, in the listing or under the tag.
+6. A host is green when the release answering under the tag holds its files.
+
+A draft given up counts for nothing, wherever releases are listed, so one a host died over never blocks
+its tag. The same system and architecture removes it, when it is empty, the next time it publishes or
+opens that tag.
+
+**What this rests on.** GitHub's listing lags: a host was shown another's draft and not the one it
+had just created. Measured the same day from one runner, 37 times three drafts at once and 878
+listings: a draft was listed after at most 3.8 seconds, and never a younger one without an older
+one. The rule holds while the lag stays below those ten seconds. In a simulation of three hosts
+where every release lags on its own, 3000 orders each, nothing went wrong up to 12 calls of lag; at
+20 calls 26 orders failed red and none lost a file; at 40 calls, far longer than the hosts wait, up
+to 5 published twice or lost a file.
+
+On a repository with immutable releases, use the steps: here the first host done publishes, and the
+others could add nothing more.
+
+**`open` writes the ids of the files it finds into the draft's notes**, as an HTML comment that `close`
+takes out again. A host that uploads its file anew gives it a new id, so an id that is still there at
+`close` belongs to an earlier run. Nothing is deleted, and re-running only the failed jobs keeps the
+files of the others.
+
+**Two things GitHub does to a change of a draft**, measured 2026-12-22 with three runners. A `PATCH` that
+does not name the tag takes it away and makes it `untagged-<hash>`, so every change names it. When
+several hosts publish one draft in the same second, one gets a 200 and another a bare 422, so a
+refused publish is looked at before it counts.
+
+**Everything goes through `gh api` by release id** (`lib/api.lua`). `gh release` finds a release by its
+tag, and while several hosts each have a draft it uploads to any of them.
+
+**The guard is the asset's label** (`lib/assets.lua`), `<name> (<os> <arch>)`, or `(all hosts)` for
+`once`. It is read before the upload and again after it. In between, GitHub is the guard: it refuses a
+name taken since the look with a bare 422, or a 404 while the other upload is still running, and the
+release then says whose it is. Measured 2026-12-22 with gh 2.102.0: a label comes back exactly, and
+each asset's `digest` is there at the first look after the upload. GitHub renames a file it does not
+like (`b c.jar` is served as `b.c.jar`) and keeps the label, so the label is asked first, and a file
+stored under a name that belongs to another is refused.
+
+**There is no clock in the sandbox**, so "a minute" is 20 looks two seconds apart, and the pause is
+the host's own `sleep`, or `ping` on Windows, which ships no program that sleeps without a console.
 
 ## The publisher's tests, and what they deliberately do not cover
 
@@ -148,15 +206,15 @@ which command to run.
 publishes, **fails on a row it cannot parse** rather than skipping it, and both negative controls
 were run: a wrong digest fails, and a row with no digest fails to parse.
 
-**NOTHING PUBLISHES, on any runner, ever.** The composing case asserts the argv from daukle's own
-`--verbose` trace, which is printed before the exec, with `--repo` naming a repository that does not
-exist.
+**NOTHING PUBLISHES, on any runner, ever.** The composing case asserts the first command from
+daukle's own `--verbose` trace, which is printed before the exec, naming a repository that does not
+exist and a token GitHub answers with 401.
 
-**Measured while writing that case, and it makes the case safer than designed**: `gh` validates the
-asset file locally *before* contacting GitHub (`no matches found for 'greeter.jar'`), so the case
-fails without a single network call. **What that also means is that no test reaches the API**, so
-"the command is well formed enough for GitHub to answer it" is unverified here, and so is any
-upload. The first real upload will be a release of something, under the STOP point.
+**What two hosts do to each other is tested in `test/unit/`**, plain Lua run inside daukle:
+`lib/api.lua` is handed its `gh`, so `fake_github.lua` stands in for GitHub and acts as the second
+host between two calls. Both modules answer a problem instead of raising, because a test in the
+sandbox could not catch it. That fake is only as good as the measurements above, so the real thing is
+measured on `daukle/sandbox` with three runners, by hand.
 
 **A case's `expect-error.txt` holds ONE clause, not several.** The harness reads the whole file and
 greps `-F`, which treats several lines as alternatives, so a two-line file asserts an OR while

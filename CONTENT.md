@@ -24,9 +24,10 @@ whatever token the surrounding CI happens to export.
 
 ## Publishing to a GitHub release
 
-The publisher takes files a toolchain built and uploads them as assets on a GitHub release, through
-a `gh` it provisions and pins by sha256. Your repository holds `daukle.toml` and sources, and no
-publishing plugin, no `gh` on the host and no token in any file.
+The publisher takes files a toolchain built and uploads them as assets on a GitHub release, from one
+machine or from several at once, through a `gh` it provisions and pins by sha256. Your repository
+holds `daukle.toml` and sources, and no publishing plugin, no `gh` on the host and no token in any
+file.
 
 ```toml
 [toolchains.java]
@@ -64,34 +65,76 @@ message for a missing token says nothing about which variable daukle looked in.
 
 ### Which command runs is the forge's answer, not a key
 
-`gh release create` fails if the release exists and `gh release upload` fails if it does not, so
-asking you to state which one applies would be asking for something the forge already knows. The
-step looks first, then creates the release or adds to it with `--clobber`.
+A release is created if there is none and added to if there is one, so asking you to state which one
+applies would be asking for something the forge already knows. A new release is a draft until files
+have arrived, and in an existing one a host replaces only a file it uploaded or one that names no
+host. **Green means public**: the release answering under the tag holds this host's files. When
+GitHub's answers leave a doubt, the publish fails and says so.
 
-A release created here always carries a note, defaulting to the project and version, because `gh`
-opens an editor when a release is created with no body, and in CI that is a job that hangs rather
-than one that fails.
+**Hosts that start a new release at the same moment rely on GitHub showing them each other's draft
+within ten seconds.** It took four at most when measured. Should GitHub ever be much slower, a file
+can go missing or two releases can appear, mostly but not always with a failed host. If several
+hosts publish and that is not good enough, use the steps below: there one host alone creates the
+release.
+
+**A file that did not arrive is a failure.** After an upload the sha256 GitHub reports for each file
+is compared with the local one, for up to a minute, and a difference is an error naming the file.
+
+A release created here always carries a note, defaulting to the project and version.
+
+### Several hosts, one release
+
+**Give each host's file its own name**, with `{os}` and `{arch}` in `files`: `greeter-{os}-{arch}.zip`
+is `greeter-linux-x86_64.zip` on Linux. A release holds one file of a name, so each file's label says
+who uploaded it, as in `greeter.zip (linux x86_64)`, and a host that finds its name taken by another
+system or architecture stops and says so.
+
+**Two machines of one system and architecture are one host here.** An `ubuntu-22.04` and an
+`ubuntu-24.04` job with one file name are both green, and the release holds only the file of the one
+that came last, exactly as when one host runs twice. Give them different names.
+
+**Hold the release back until every host has uploaded** with the variable `DAUKLE_RELEASE_STEP`,
+which a CI workflow sets and a manifest never does:
+
+| step | runs | does |
+| --- | --- | --- |
+| `check` | anywhere | looks whether every file of `files` and `once` is there. Needs no token and asks GitHub nothing. Name the publisher with it, `daukle publish github-release`: other destinations do not know the step and publish |
+| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release, and a tag that does not exist in `repo`, also when that is not the repository being built |
+| `upload` | on each host | uploads `files` to the draft. Green means the files arrived, not that they are public |
+| `close` | once, last | uploads `once` to the draft, then publishes it. Run again on its own published release, it succeeds |
+| unset | anywhere | `files` and `once` in one go. The first host that is done makes the release public, and the others add to it |
+
+A host that fails leaves a draft nobody can install rather than half a release. **`close` publishes
+only what this run uploaded**: a file an earlier run left and no host replaced, or one a person put
+into the draft, is named and refused. Delete it from the draft and run `close` again.
+
+**Without steps, any host publishes a draft that a host opened**, also one an earlier run left, with
+every file in it. A draft a person made, or `open`, is refused instead: only `close` publishes that.
+[`daukle/workflows`](https://github.com/daukle/workflows)' `publish.yml` runs the steps.
 
 ### There are no globs
 
 daukle runs no shell, so `build/libs/*.jar` reaches `gh` as a literal asterisk. Spell every file,
-and interpolate a version with `{version}`, which is substituted in `files` and in `tag` from the
-manifest's own `version`. An asterisk is refused with that sentence rather than left to `gh`.
+and interpolate a version with `{version}`, which is substituted in `files`, `once` and `tag` from
+the manifest's own `version`. An asterisk is refused with that sentence rather than left to `gh`.
 
 | key | meaning |
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory |
+| `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. Takes `{version}`, `{os}` and `{arch}` |
+| `once` | files that are the same from every host, such as `../../../daukle.toml`, which `close` uploads once. Takes `{version}` |
 | `tag` | the tag to create or add to, `{version}` interpolated. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the variable holding the token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
 
 ### What it does not do
 
-**It does not check that a file exists**, and cannot: there is no listing verb, `daukle.read` raises
-rather than returning nothing, and the sandbox has no `pcall`, so the only route is to let `gh`
-report it. It reports it before contacting GitHub.
+**It does not know which hosts there are.** `close` publishes whatever the draft holds, so the order
+is the workflow's: `close` waits for every `upload`.
+
+**It does not hand a file from one host to another.** A file published from Windows is replaced from
+Windows; publishing it again from Linux is refused until it is deleted on the release.
 
 **It does not publish to Maven, or to GitHub Packages.** A second destination is a second publisher.
 
