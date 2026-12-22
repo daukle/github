@@ -65,11 +65,11 @@ message for a missing token says nothing about which variable daukle looked in.
 
 ### Which command runs is the forge's answer, not a key
 
-A release is created if there is none and added to if there is one, so
-asking you to state which one applies would be asking for something the forge already knows. The
-step looks first. A new release is a draft until its files have arrived, and only then public; in an
-existing one it replaces only a file this host uploaded or one that names no host. Several hosts may
-do this at once: they agree on one draft, and the host that opened it publishes it.
+A release is created if there is none and added to if there is one, so asking you to state which one
+applies would be asking for something the forge already knows. A new release is a draft until files
+have arrived, and in an existing one a host replaces only a file it uploaded or one that names no
+host. **Green means public**: the release answering under the tag holds this host's files. When
+GitHub's answers leave a doubt, the publish fails and says so.
 
 **A file that did not arrive is a failure.** After an upload the sha256 GitHub reports for each file
 is compared with the local one, for up to a minute, and a difference is an error naming the file.
@@ -81,20 +81,30 @@ A release created here always carries a note, defaulting to the project and vers
 **Give each host's file its own name**, with `{os}` and `{arch}` in `files`: `greeter-{os}-{arch}.zip`
 is `greeter-linux-x86_64.zip` on Linux. A release holds one file of a name, so each file's label says
 who uploaded it, as in `greeter.zip (linux x86_64)`, and a host that finds its name taken by another
-stops and says so. The same host replaces its own file as often as it likes.
+system or architecture stops and says so.
+
+**Two machines of one system and architecture are one host here.** An `ubuntu-22.04` and an
+`ubuntu-24.04` job with one file name are both green, and the release holds only the file of the one
+that came last, exactly as when one host runs twice. Give them different names.
 
 **Hold the release back until every host has uploaded** with the variable `DAUKLE_RELEASE_STEP`,
 which a CI workflow sets and a manifest never does:
 
 | step | runs | does |
 | --- | --- | --- |
-| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release |
-| `upload` | on each host | uploads `files` to the draft |
-| `close` | once, last | uploads `once` to the draft, then publishes it |
-| unset | anywhere | everything in one go: `files` and `once`, in a release that is public before the other hosts are done |
+| `check` | anywhere | looks whether every file of `files` and `once` is there. Needs no token and asks GitHub nothing |
+| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release, and a tag that does not exist |
+| `upload` | on each host | uploads `files` to the draft. Green means the files arrived, not that they are public |
+| `close` | once, last | uploads `once` to the draft, then publishes it. Run again on its own published release, it succeeds |
+| unset | anywhere | `files` and `once` in one go. The first host that is done makes the release public, and the others add to it |
 
-A host that fails leaves a draft nobody can install rather than half a release.
-[`daukle/workflows`](https://github.com/daukle/workflows)' `publish.yml` runs the three steps.
+A host that fails leaves a draft nobody can install rather than half a release. **`close` publishes
+only what this run uploaded**: a file an earlier run left and no host replaced, or one a person put
+into the draft, is named and refused. Delete it from the draft and run `close` again.
+
+**Without steps, any host publishes a draft that a host opened**, also one an earlier run left, with
+every file in it. A draft a person made, or `open`, is refused instead: only `close` publishes that.
+[`daukle/workflows`](https://github.com/daukle/workflows)' `publish.yml` runs the steps.
 
 ### There are no globs
 

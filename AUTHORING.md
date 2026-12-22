@@ -149,28 +149,43 @@ rounds of four, so falling back to `upload` on gh's messages cannot be the whole
 So hosts settle on one draft before anything is public:
 
 1. A host that finds no release creates an **empty draft**, titled `<tag> (<os> <arch>)`.
-2. It lists the releases of the tag until **its own draft is among them**. GitHub's listing lags: a
-   host was shown another's draft and not the one it had just created (2026-12-22). A listing that
-   shows its own shows every older one.
-3. **The oldest draft, by id, is the one all hosts keep.** A host whose own is younger removes it.
-4. Every host uploads to the kept draft, and the host its title names publishes it.
+2. It looks five times in about ten seconds and collects every draft of the tag, until its own was
+   among them. **The oldest, by id, is the one all hosts keep.**
+3. A host whose own draft is younger **gives it up**: it retitles it `<tag> (given up)`, then reads it by
+   id, and deletes it only when it is empty. A draft that holds a file stays, and the host fails.
+4. Every host uploads to the kept draft and then reads it by id. One given up meanwhile fails the host.
+   Whichever order the two do this in, one of them sees the other.
+5. **Every host publishes the kept draft when its files are there**, not only the one that opened it: that
+   one may be gone, and a draft nobody publishes would be green and not public. Before that no older
+   draft and no published release may stand beside it, in the listing or under the tag.
+6. A host is green when the release answering under the tag holds its files.
 
-The kept draft is never deleted, so a file in it is safe. If its host fails, it stays a draft, and
-running that host again publishes it. A draft without such a title is held back by a person or by
-`open`, and is only added to. On a repository with immutable releases, use the steps: here the first
-host done publishes, and the others could add nothing more.
+**What this rests on.** GitHub's listing lags: a host was shown another's draft and not the one it
+had just created. Measured the same day from one runner, 37 times three drafts at once and 878
+listings: a draft was listed after at most 3.8 seconds, and never a younger one without an older
+one. The rule holds while the lag stays below those ten seconds. In a simulation of three hosts
+where every release lags on its own, 3000 orders each, nothing went wrong up to 12 calls of lag; at
+20 calls 26 orders failed red and none lost a file; at 40 calls, far longer than the hosts wait, up
+to 5 published twice or lost a file.
 
-**Everything goes through `gh api` by release id.** `gh release` finds a release by its tag, and
-while several hosts each have a draft it uploads to any of them.
+On a repository with immutable releases, use the steps: here the first host done publishes, and the
+others could add nothing more.
 
-**The guard is the asset's label**, `<name> (<os> <arch>)`, or `(all hosts)` for `once`. It is read
-before the upload and again after it. In between, GitHub is the guard: it refuses a name taken since
-the look with a bare 422, or a 404 while the other upload is still running, and the listing then says
-whose it is. If the host that lost the name is the one to publish, the release stays a draft. Measured 2026-12-22 with gh 2.102.0:
-a label comes back exactly, and each asset's `digest` is there at the first look after the upload.
-GitHub renames a file it does not like (`b c.jar` is served as `b.c.jar`) and keeps the label, so a
-file is found by either. **Two machines with one system and architecture are one host to it**: a
-second Linux x86_64 job replaces the file of the first, as a re-run does.
+**`open` writes the ids of the files it finds into the draft's notes**, as an HTML comment that `close`
+takes out again. A host that uploads its file anew gives it a new id, so an id that is still there at
+`close` belongs to an earlier run. Nothing is deleted, and re-running only the failed jobs keeps the
+files of the others.
+
+**Everything goes through `gh api` by release id** (`lib/api.lua`). `gh release` finds a release by its
+tag, and while several hosts each have a draft it uploads to any of them.
+
+**The guard is the asset's label** (`lib/assets.lua`), `<name> (<os> <arch>)`, or `(all hosts)` for
+`once`. It is read before the upload and again after it. In between, GitHub is the guard: it refuses a
+name taken since the look with a bare 422, or a 404 while the other upload is still running, and the
+release then says whose it is. Measured 2026-12-22 with gh 2.102.0: a label comes back exactly, and
+each asset's `digest` is there at the first look after the upload. GitHub renames a file it does not
+like (`b c.jar` is served as `b.c.jar`) and keeps the label, so the label is asked first, and a file
+stored under a name that belongs to another is refused.
 
 **There is no clock in the sandbox**, so "a minute" is 20 looks two seconds apart, and the pause is
 the host's own `sleep`, or `ping` on Windows, which ships no program that sleeps without a console.
@@ -187,7 +202,7 @@ daukle's own `--verbose` trace, which is printed before the exec, naming a repos
 exist and a token GitHub answers with 401.
 
 **What two hosts do to each other is tested in `test/unit/`**, plain Lua run inside daukle:
-`lib/release.lua` is handed its `gh`, so `fake_github.lua` stands in for GitHub and acts as the second
+`lib/api.lua` is handed its `gh`, so `fake_github.lua` stands in for GitHub and acts as the second
 host between two calls. Both modules answer a problem instead of raising, because a test in the
 sandbox could not catch it. That fake is only as good as the measurements above, so the real thing is
 measured on `daukle/sandbox` with three runners, by hand.

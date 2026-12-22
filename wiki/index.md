@@ -2,14 +2,14 @@
 
 A **source** and a **publisher** in one plugin. The source says where a producer manifest comes
 from, and fetches it from a GitHub release asset; the publisher ships what a toolchain built as
-assets on a GitHub release. **Both need `1.1.0` and `daukle 0.8.0`**; before that the publisher was
-`daukle/github-release`, and its `[publish.github-release]` block is unchanged.
+assets on a GitHub release. It needs a daukle that has `daukle.digest`; an older one refuses it by
+name.
 
 ## Declaring the source
 
 ```toml
 [plugins]
-github = "daukle/github@^1.1"
+github = "daukle/github@^2.0"
 
 [sources."example/greeter"]
 kind = "github-releases"
@@ -46,10 +46,9 @@ base. Closing it needs either that base or a live test gated behind an environme
 
 ## Declaring the publisher
 
-```toml
-[plugins]
-github = "daukle/github@^1.1"
+The plugin is declared as for the source.
 
+```toml
 [toolchains.java]
 main = "example.Greeter"
 
@@ -89,9 +88,13 @@ there.
 ## Several hosts, one release
 
 Name each host's file apart with `{os}` and `{arch}`. A file's label on the release says which host
-uploaded it, and a host that finds its name taken by another stops. `DAUKLE_RELEASE_STEP`, set by the
-workflow, holds the release back until every host has uploaded: `open` creates a draft, `upload` adds
-a host's `files`, `close` adds `once` and publishes. Unset, everything is published in one go.
+uploaded it, and a host that finds its name taken by another stops. **Two machines of one system and
+architecture are one host here**: the second silently replaces the first's file of the same name.
+
+`DAUKLE_RELEASE_STEP`, set by the workflow, holds the release back until every host has uploaded:
+`open` creates a draft, `upload` adds a host's `files`, `close` adds `once` and publishes. `check`
+builds and looks whether every file is there, without a token and without GitHub. Unset, everything is
+published in one go, and a green host means that its files are on the public release.
 
 After each upload the sha256 GitHub reports is compared with the local file, and a difference fails
 the publish.
