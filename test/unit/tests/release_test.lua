@@ -161,18 +161,48 @@ return {
   end),
   case("the race: gives its draft up before it looks at the files", function()
     local fake = github.new{ before = { ["create 1"] = function(self) self.releases[1] = opened_by("macos aarch64") end } }
-    return publish(fake) or expect.equal(fake.calls[8], "api --method PATCH " .. PATH .. "/101 --silent -f tag_name=1.0.0 -f name=1.0.0 (given up)")
+    return publish(fake) or expect.equal(fake.calls[8], "api --method PATCH " .. PATH .. "/101 --silent -f tag_name=1.0.0 -f name=1.0.0 (given up by linux x86_64)")
       or expect.equal({ fake.kinds[9], fake.kinds[10] }, { "read", "remove" })
   end),
   case("the race: a host is not green on a draft given up during its upload", function()
     local fake = github.new{ releases = { opened_by("macos aarch64") }, before = { ["upload 1"] = function(self)
-      self.releases[1].title = "1.0.0 (given up)"
+      self.releases[1].title = "1.0.0 (given up by linux x86_64)"
     end } }
     return expect.contains(publish(fake), "this host uploads to was removed") or expect.equal(fake.releases[1].isDraft, true)
   end),
-  case("the race: a given up draft is nobody's", function()
-    local fake = github.new{ listings = { [2] = { draft("1.0.0 (given up)", {}, 1), opened_by("linux x86_64", {}, 101) } } }
-    return publish(fake) or expect.equal(fake.releases[1].isDraft, false)
+  case("given up: one left over does not stand in the way, and an empty one of this host goes", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by linux x86_64)") } }
+    return publish(fake) or expect.equal(#fake.releases, 1) or expect.equal(fake.releases[1].id, 101)
+      or expect.equal(fake.releases[1].isDraft, false)
+  end),
+  case("given up: one another host left stays, and does not stand in the way", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by macos aarch64)") } }
+    return publish(fake) or expect.equal(#fake.releases, 2) or expect.equal(fake.releases[2].isDraft, false)
+      or expect.equal(count(fake, "remove"), 0)
+  end),
+  case("given up: one that holds a file stays", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by linux x86_64)", { asset("w.zip", "windows x86_64") }) } }
+    return publish(fake) or expect.equal(#fake.releases, 2) or expect.equal(count(fake, "remove"), 0)
+  end),
+  case("given up: one that got a file since the listing stays", function()
+    local left = draft("1.0.0 (given up by linux x86_64)")
+    local fake = github.new{ releases = { left }, before = { ["read 1"] = function()
+      left.assets = { asset("w.zip", "windows x86_64") }
+    end } }
+    return publish(fake) or expect.equal(count(fake, "remove"), 0)
+  end),
+  case("given up: removing it is no reason to fail", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by linux x86_64)") },
+                             answers = { ["remove 1"] = github.answer(1, "", "gh: HTTP 502") } }
+    return publish(fake)
+  end),
+  case("given up: open creates its draft beside one, and removes it", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by linux x86_64)") } }
+    return publish(fake, "open") or expect.equal(#fake.releases, 1) or expect.equal(fake.releases[1].title, "")
+  end),
+  case("given up: upload removes nothing", function()
+    local fake = github.new{ releases = { draft("1.0.0 (given up by linux x86_64)"), opened({}, 2) } }
+    return publish(fake, "upload") or expect.equal(count(fake, "remove"), 0) or expect.equal(#fake.releases, 2)
   end),
   case("the race: does not publish when an older draft shows up", function()
     local fake = github.new{ before = { ["read 3"] = function(self)

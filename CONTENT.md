@@ -71,6 +71,12 @@ have arrived, and in an existing one a host replaces only a file it uploaded or 
 host. **Green means public**: the release answering under the tag holds this host's files. When
 GitHub's answers leave a doubt, the publish fails and says so.
 
+**Hosts that start a new release at the same moment rely on GitHub showing them each other's draft
+within ten seconds.** It took four at most when measured. Should GitHub ever be much slower, a file
+can go missing or two releases can appear, mostly but not always with a failed host. If several
+hosts publish and that is not good enough, use the steps below: there one host alone creates the
+release.
+
 **A file that did not arrive is a failure.** After an upload the sha256 GitHub reports for each file
 is compared with the local one, for up to a minute, and a difference is an error naming the file.
 
@@ -92,8 +98,8 @@ which a CI workflow sets and a manifest never does:
 
 | step | runs | does |
 | --- | --- | --- |
-| `check` | anywhere | looks whether every file of `files` and `once` is there. Needs no token and asks GitHub nothing |
-| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release, and a tag that does not exist |
+| `check` | anywhere | looks whether every file of `files` and `once` is there. Needs no token and asks GitHub nothing. Name the publisher with it, `daukle publish github-release`: other destinations do not know the step and publish |
+| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release, and a tag that does not exist in `repo`, also when that is not the repository being built |
 | `upload` | on each host | uploads `files` to the draft. Green means the files arrived, not that they are public |
 | `close` | once, last | uploads `once` to the draft, then publishes it. Run again on its own published release, it succeeds |
 | unset | anywhere | `files` and `once` in one go. The first host that is done makes the release public, and the others add to it |

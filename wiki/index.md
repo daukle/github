@@ -8,8 +8,12 @@ name.
 ## Declaring the source
 
 ```toml
+[resolvers.github]
+url = "https://raw.githubusercontent.com/daukle/daukle/1f515141e06d16eace718a45944a39933611fa39/plugins/github-releases.lua"
+sha256 = "3789865c266eb53fafcf7300d77a24461170c615195d92d0ddf88078c556e23e"
+
 [plugins]
-github = "daukle/github@^2.0"
+github = { resolver = "github", coordinate = "daukle/github@^2.0.0" }
 
 [sources."example/greeter"]
 kind = "github-releases"
@@ -93,7 +97,8 @@ architecture are one host here**: the second silently replaces the first's file 
 
 `DAUKLE_RELEASE_STEP`, set by the workflow, holds the release back until every host has uploaded:
 `open` creates a draft, `upload` adds a host's `files`, `close` adds `once` and publishes. `check`
-builds and looks whether every file is there, without a token and without GitHub. Unset, everything is
+builds and looks whether every file is there, without a token and without GitHub. It speaks for this
+publisher only, so name it: `daukle publish` alone still publishes every other destination. Unset, everything is
 published in one go, and a green host means that its files are on the public release.
 
 After each upload the sha256 GitHub reports is compared with the local file, and a difference fails

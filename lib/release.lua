@@ -32,19 +32,43 @@ local function already_published(request)
   return named(request) .. ' is already published, and a step changes only a draft'
 end
 
-local function given_up_title(request) return request.tag .. " (given up)" end
+local function given_up_title(request) return request.tag .. " (given up by " .. request.host .. ")" end
 
-local function is_given_up(request, release) return release.title == given_up_title(request) end
+local function is_given_up(request, release)
+  local beginning = request.tag .. " (given up by "
+  return release.title:sub(1, #beginning) == beginning
+end
+
+--- A draft a host died over between giving it up and removing it. One that cannot be removed now is
+--- only met again, so that is no problem.
+local function remove_given_up(request, listed)
+  if listed.title ~= given_up_title(request) or #listed.assets > 0 then return end
+  local draft = api.read(request, listed.id)
+  if draft ~= nil and is_given_up(request, draft) and #draft.assets == 0 then api.remove(request, listed.id) end
+end
+
+--- Every release of the tag but the drafts given up, which count for nothing.
+local function list(request)
+  local found, problem = api.list(request)
+  if problem ~= nil then return nil, problem end
+  local kept = {}
+  for _, release in ipairs(found) do
+    if not is_given_up(request, release) then
+      kept[#kept + 1] = release
+    elseif request.step ~= "upload" then
+      remove_given_up(request, release)
+    end
+  end
+  return kept
+end
 
 local function is_opened_by_a_host(request, release)
   return assets.name_and_owner(release.title) == request.tag
 end
 
 --- Collects what several looks show, since one look may miss a release that was just created.
-local function remember(request, known, found)
-  for _, release in ipairs(found) do
-    if not is_given_up(request, release) then known[release.id] = release end
-  end
+local function remember(known, found)
+  for _, release in ipairs(found) do known[release.id] = release end
 end
 
 local function oldest(known)
@@ -60,11 +84,11 @@ end
 --- listed a new draft within 4 seconds, measured 2026-12-22; five looks take about ten.
 local function settle(request, own_id)
   local known, looks = {}, 0
-  return look_until(request, function() return api.list(request) end, function(found)
+  return look_until(request, function() return list(request) end, function(found)
     local doubt = two_published(request, found)
     if doubt ~= nil then return false, doubt end
     if found[1] ~= nil and not found[1].isDraft then return found[1] end
-    remember(request, known, found)
+    remember(known, found)
     looks = looks + 1
     if looks >= SETTLING_LOOKS and next(known) ~= nil and (own_id == nil or known[own_id] ~= nil) then
       return oldest(known)
@@ -95,7 +119,7 @@ local function create_own_draft(request)
 end
 
 local function agree_on_a_release(request)
-  local found, problem = api.list(request)
+  local found, problem = list(request)
   if problem ~= nil then return nil, problem end
   local own_id
   if #found == 0 then own_id, problem = create_own_draft(request) end
@@ -166,18 +190,18 @@ local function deliver(request, release, files)
   return upload(request, release, files) or verify(request, release, files)
 end
 
-local function comes_first(request, other, release)
-  return other.id ~= release.id and not is_given_up(request, other) and (not other.isDraft or other.id < release.id)
+local function comes_first(other, release)
+  return other.id ~= release.id and (not other.isDraft or other.id < release.id)
 end
 
 --- @implNote the release under the tag is asked as well, since the listing may not show it yet.
 local function problem_with_publishing(request, release)
-  local found, problem = api.list(request)
+  local found, problem = list(request)
   if problem ~= nil then return problem end
   found[#found + 1], problem = api.read_published(request)
   if problem ~= nil then return problem end
   for _, other in ipairs(found) do
-    if comes_first(request, other, release) then
+    if comes_first(other, release) then
       return 'another release of the tag "' .. request.tag .. '" comes before the one this host uploaded to,'
              .. ' so it was not published. Run again'
     end
@@ -223,7 +247,7 @@ local function confirm_public(request, release, files)
   end)
   if problem ~= nil then return problem end
   local found
-  found, problem = api.list(request)
+  found, problem = list(request)
   return problem or two_published(request, found)
 end
 
@@ -242,7 +266,7 @@ end
 --- The release a step works on, or nil when a few looks show none.
 local function find_release(request)
   local looks = 0
-  local found, problem = look_until(request, function() return api.list(request) end, function(found)
+  local found, problem = look_until(request, function() return list(request) end, function(found)
     looks = looks + 1
     return (#found > 0 or looks >= SETTLING_LOOKS) and found or nil
   end)

@@ -151,7 +151,7 @@ So hosts settle on one draft before anything is public:
 1. A host that finds no release creates an **empty draft**, titled `<tag> (<os> <arch>)`.
 2. It looks five times in about ten seconds and collects every draft of the tag, until its own was
    among them. **The oldest, by id, is the one all hosts keep.**
-3. A host whose own draft is younger **gives it up**: it retitles it `<tag> (given up)`, then reads it by
+3. A host whose own draft is younger **gives it up**: it retitles it `<tag> (given up by <host>)`, then reads it by
    id, and deletes it only when it is empty. A draft that holds a file stays, and the host fails.
 4. Every host uploads to the kept draft and then reads it by id. One given up meanwhile fails the host.
    Whichever order the two do this in, one of them sees the other.
@@ -159,6 +159,10 @@ So hosts settle on one draft before anything is public:
    one may be gone, and a draft nobody publishes would be green and not public. Before that no older
    draft and no published release may stand beside it, in the listing or under the tag.
 6. A host is green when the release answering under the tag holds its files.
+
+A draft given up counts for nothing, wherever releases are listed, so one a host died over never blocks
+its tag. The same system and architecture removes it, when it is empty, the next time it publishes or
+opens that tag.
 
 **What this rests on.** GitHub's listing lags: a host was shown another's draft and not the one it
 had just created. Measured the same day from one runner, 37 times three drafts at once and 878
