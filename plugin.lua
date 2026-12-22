@@ -1,6 +1,6 @@
 daukle.plugin{ api = 2, uses = { "fetch", "cache", "env", "parse", "exec", "provision",
                                "tool", "digest", "json_parse" },
-              env = { "DAUKLE_TOKEN", "GITHUB_TOKEN" } }
+              env = { "DAUKLE_TOKEN", "GITHUB_TOKEN", "DAUKLE_RELEASE_STEP" } }
 
 --- The replacement is a function so a version containing "%" is not read as a
 --- capture reference, and the extra parentheses drop gsub's match count.
@@ -61,7 +61,7 @@ local gh = daukle.require("lib/gh")
 local files = daukle.require("lib/files")
 local release = daukle.require("lib/release")
 
-local KEYS = { "repo", "tokenEnv", "tag", "files", "notes" }
+local KEYS = { "repo", "tokenEnv", "tag", "files", "notes", "once" }
 
 local function known_keys()
   return table.concat(KEYS, ", ")
@@ -106,15 +106,27 @@ local function raise(problem)
   if problem ~= nil then error(problem, 0) end
 end
 
-local function files_of(context)
-  local publisher = "publish." .. context.publish.name
+local function read_files(context, key)
   local found, problem = files.read{
-    publisher = publisher, key = "files", declared = context.publish.config.files, version = context.version,
-    host = context.host, directory = "build/daukle/" .. context.toolchain.name,
+    publisher = "publish." .. context.publish.name, key = key, declared = context.publish.config[key],
+    version = context.version, host = context.host, directory = "build/daukle/" .. context.toolchain.name,
   }
   raise(problem)
-  raise(files.repeated_name(publisher, { found }))
   return found
+end
+
+local function files_of(context)
+  local each = read_files(context, "files")
+  local once = context.publish.config.once ~= nil and read_files(context, "once") or {}
+  raise(files.repeated_name("publish." .. context.publish.name, { each, once }))
+  return each, once
+end
+
+local function step_of_the_run()
+  local step = daukle.env("DAUKLE_RELEASE_STEP")
+  if step == "" then step = nil end
+  raise(release.unknown_step(step))
+  return step
 end
 
 local function token_of(name, config)
@@ -173,11 +185,13 @@ daukle.publisher{
                                    context.version)
     local notes = optional_publish_string(name, config, "notes",
                                           context.project .. " " .. context.version)
-    local list = files_of(context)
+    local each, once = files_of(context)
+    local step = step_of_the_run()
     local token = token_of(name, config)
 
-    digest_each(list)
-    raise(release.publish{ gh = gh_for(context, token), repo = repo, tag = tag, notes = notes,
-                           host = context.host.os .. " " .. context.host.arch, files = list })
+    if step == nil or step == "upload" then digest_each(each) end
+    if step == nil or step == "close" then digest_each(once) end
+    raise(release.publish{ gh = gh_for(context, token), repo = repo, tag = tag, notes = notes, step = step,
+                           host = context.host.os .. " " .. context.host.arch, files = each, once = once })
   end,
 }

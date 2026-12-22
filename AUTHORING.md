@@ -156,13 +156,14 @@ So hosts settle on one draft before anything is public:
 4. Every host uploads to the kept draft, and the host its title names publishes it.
 
 The kept draft is never deleted, so a file in it is safe. If its host fails, it stays a draft, and
-running that host again publishes it. A draft without such a title is held back by a person,
-and is only added to.
+running that host again publishes it. A draft without such a title is held back by a person or by
+`open`, and is only added to. On a repository with immutable releases, use the steps: here the first
+host done publishes, and the others could add nothing more.
 
 **Everything goes through `gh api` by release id.** `gh release` finds a release by its tag, and
 while several hosts each have a draft it uploads to any of them.
 
-**The guard is the asset's label**, `<name> (<os> <arch>)`. It is read
+**The guard is the asset's label**, `<name> (<os> <arch>)`, or `(all hosts)` for `once`. It is read
 before the upload and again after it. In between, GitHub is the guard: it refuses a name taken since
 the look with a bare 422, or a 404 while the other upload is still running, and the listing then says
 whose it is. If the host that lost the name is the one to publish, the release stays a draft. Measured 2026-12-22 with gh 2.102.0:

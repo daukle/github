@@ -1,0 +1,1 @@
+DAUKLE_RELEASE_STEP is "finish", and the steps are open, upload and close

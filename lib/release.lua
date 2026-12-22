@@ -65,7 +65,7 @@ local function with_id(list, id)
 end
 
 local function is_owner(text)
-  return HOST_SYSTEMS[text:match("^(%l+) [%w_]+$")] == true
+  return text == "all hosts" or HOST_SYSTEMS[text:match("^(%l+) [%w_]+$")] == true
 end
 
 --- The owner in `<name> (<owner>)`, which labels a file and titles a draft a host is to publish.
@@ -224,12 +224,12 @@ local function settle_on_a_draft(request)
   return found[1], problem
 end
 
---- A draft without a host in its title is held back by a person.
+--- A draft without a host in its title is held back by a person or by the step `open`.
 local function is_for_this_host_to_publish(request, release)
   return release.isDraft and owner_in(release.title, request.tag) == request.host
 end
 
-local function publish(request)
+local function publish_alone(request)
   local found, problem = look(request)
   if problem ~= nil then return problem end
   local release = found[1]
@@ -237,9 +237,58 @@ local function publish(request)
     release, problem = settle_on_a_draft(request)
     if problem ~= nil then return problem end
   end
-  problem = deliver(request, release, request.files)
+  problem = deliver(request, release, append(append({}, request.files), request.once))
   if problem ~= nil or not is_for_this_host_to_publish(request, release) then return problem end
   return publish_draft(request, release)
 end
 
-return { publish = publish, FIELDS = FIELDS, LOOKS = LOOKS }
+local function held_draft(request)
+  local found, problem = look(request)
+  if problem ~= nil then return nil, problem end
+  if found[1] ~= nil and not found[1].isDraft then
+    return nil, 'release "' .. request.tag .. '" is already published, and a step changes only a draft'
+  end
+  return found[1]
+end
+
+local function open(request)
+  local draft, problem = held_draft(request)
+  if draft ~= nil or problem ~= nil then return problem end
+  local _
+  _, problem = create_draft(request, "")
+  return problem
+end
+
+local function add_to_the_draft(request, files)
+  local draft, problem = held_draft(request)
+  if problem ~= nil then return nil, problem end
+  if draft == nil then
+    return nil, 'there is no release "' .. request.tag .. '": run the step "open" first'
+  end
+  return draft, deliver(request, draft, files)
+end
+
+local function upload_step(request)
+  local _, problem = add_to_the_draft(request, request.files)
+  return problem
+end
+
+local function close(request)
+  local draft, problem = add_to_the_draft(request, request.once)
+  if problem ~= nil then return problem end
+  return publish_draft(request, draft)
+end
+
+local STEPS = { open = open, upload = upload_step, close = close }
+
+local function unknown_step(step)
+  if step == nil or STEPS[step] ~= nil then return nil end
+  return 'DAUKLE_RELEASE_STEP is "' .. step .. '", and the steps are open, upload and close'
+end
+
+local function publish(request)
+  local steps = request.step == nil and publish_alone or STEPS[request.step]
+  return steps(request)
+end
+
+return { publish = publish, unknown_step = unknown_step, FIELDS = FIELDS, LOOKS = LOOKS }

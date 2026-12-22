@@ -81,6 +81,7 @@ there.
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
 | `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. `{version}`, `{os}` and `{arch}` are interpolated |
+| `once` | files that are the same from every host, uploaded once by the step `close`. `{version}` is interpolated |
 | `tag` | the tag to create or add to. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the environment variable holding the token, never a token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
@@ -88,7 +89,9 @@ there.
 ## Several hosts, one release
 
 Name each host's file apart with `{os}` and `{arch}`. A file's label on the release says which host
-uploaded it, and a host that finds its name taken by another stops.
+uploaded it, and a host that finds its name taken by another stops. `DAUKLE_RELEASE_STEP`, set by the
+workflow, holds the release back until every host has uploaded: `open` creates a draft, `upload` adds
+a host's `files`, `close` adds `once` and publishes. Unset, everything is published in one go.
 
 After each upload the sha256 GitHub reports is compared with the local file, and a difference fails
 the publish.

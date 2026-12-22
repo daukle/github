@@ -72,10 +72,14 @@ run_case() {
   mkdir -p "$(dirname "$sandbox")"
   cp -R "$case_dir" "$sandbox"
   rm -f "$sandbox/expect-error.txt" "$sandbox/expect-output.txt" "$sandbox/needs-tools" \
-        "$sandbox/task"
+        "$sandbox/task" "$sandbox/step"
   mkdir -p "$sandbox/plugins"
   cp "$root/plugin.lua" "$sandbox/plugins/plugin.lua"
   cp -R "$root/lib" "$sandbox/plugins/lib"
+
+  DAUKLE_RELEASE_STEP=
+  [ -f "$case_dir/step" ] && DAUKLE_RELEASE_STEP=$(cat "$case_dir/step")
+  export DAUKLE_RELEASE_STEP
 
   command=publish
   [ -f "$case_dir/task" ] && command=$(cat "$case_dir/task")

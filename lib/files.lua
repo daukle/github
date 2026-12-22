@@ -1,6 +1,8 @@
 --- Reads a list of files a manifest publishes: name on the release, place in the project, owner.
 --- Answers a problem instead of raising, because the sandbox has no pcall for a test to catch it.
 
+local ALL_HOSTS = "all hosts"
+
 local function interpolate(template, values)
   local unknown
   local text = template:gsub("{([^{}]*)}", function(name)
@@ -11,11 +13,13 @@ local function interpolate(template, values)
 end
 
 local function placeholders_of(request)
+  if request.key == "once" then return { version = request.version }, "{version}" end
   return { version = request.version, os = request.host.os, arch = request.host.arch },
          "{version}, {os} and {arch}"
 end
 
 local function owner_of(request)
+  if request.key == "once" then return ALL_HOSTS end
   return request.host.os .. " " .. request.host.arch
 end
 
@@ -42,6 +46,10 @@ local function resolve(directory, path)
 end
 
 local function empty_list(request)
+  if request.key == "once" then
+    return request.publisher .. ".once names no file. It lists what one host uploads for all of them,"
+           .. " so leave it out when there is none"
+  end
   return request.publisher .. ' needs a "files" list naming at least one file to upload:'
          .. ' a release with no asset is not a publish'
 end

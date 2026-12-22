@@ -83,10 +83,23 @@ is `greeter-linux-x86_64.zip` on Linux. A release holds one file of a name, so e
 who uploaded it, as in `greeter.zip (linux x86_64)`, and a host that finds its name taken by another
 stops and says so. The same host replaces its own file as often as it likes.
 
+**Hold the release back until every host has uploaded** with the variable `DAUKLE_RELEASE_STEP`,
+which a CI workflow sets and a manifest never does:
+
+| step | runs | does |
+| --- | --- | --- |
+| `open` | once, first | creates the release as a draft, or keeps the draft of a run that failed. Refuses a published release |
+| `upload` | on each host | uploads `files` to the draft |
+| `close` | once, last | uploads `once` to the draft, then publishes it |
+| unset | anywhere | everything in one go: `files` and `once`, in a release that is public before the other hosts are done |
+
+A host that fails leaves a draft nobody can install rather than half a release.
+[`daukle/workflows`](https://github.com/daukle/workflows)' `publish.yml` runs the three steps.
+
 ### There are no globs
 
 daukle runs no shell, so `build/libs/*.jar` reaches `gh` as a literal asterisk. Spell every file,
-and interpolate a version with `{version}`, which is substituted in `files` and `tag` from
+and interpolate a version with `{version}`, which is substituted in `files`, `once` and `tag` from
 the manifest's own `version`. An asterisk is refused with that sentence rather than left to `gh`.
 
 | key | meaning |
@@ -94,11 +107,15 @@ the manifest's own `version`. An asterisk is refused with that sentence rather t
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
 | `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. Takes `{version}`, `{os}` and `{arch}` |
+| `once` | files that are the same from every host, such as `../../../daukle.toml`, which `close` uploads once. Takes `{version}` |
 | `tag` | the tag to create or add to, `{version}` interpolated. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the variable holding the token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
 
 ### What it does not do
+
+**It does not know which hosts there are.** `close` publishes whatever the draft holds, so the order
+is the workflow's: `close` waits for every `upload`.
 
 **It does not hand a file from one host to another.** A file published from Windows is replaced from
 Windows; publishing it again from Linux is refused until it is deleted on the release.

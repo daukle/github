@@ -36,6 +36,11 @@ return {
                                   in_project = "daukle.toml", owner = "linux x86_64" }),
   reads("libs\\app.jar", { path = "libs\\app.jar", name = "app.jar",
                            in_project = "build/daukle/java/libs/app.jar", owner = "windows x86_64" }, WINDOWS),
+  { name = "gives a file of once to every host", check = function()
+    local found, problem = read({ "SUMS-{version}" }, LINUX, "once")
+    if problem ~= nil then return problem end
+    return expect.equal({ found[1].path, found[1].owner }, { "SUMS-1.2.0", "all hosts" })
+  end },
   { name = "keeps a version that looks like a placeholder", check = function()
     local found = files.read{ publisher = "p", key = "files", declared = { "a-{version}" }, version = "{os}%1",
                               host = LINUX, directory = "d" }
@@ -43,8 +48,11 @@ return {
   end },
   refuses("an unknown placeholder", { "app-{platform}.jar" },
           'there is no {platform}: this list takes {version}, {os} and {arch}'),
+  refuses("a host in once", { "app-{os}.jar" }, "there is no {os}: this list takes {version}", "once"),
   refuses("a glob", { "*.jar" }, "there are no globs here"),
   refuses("an empty list", {}, 'naming at least one file to upload'),
+  refuses("an empty once", {}, 'publish.github-release.once names no file', "once"),
+  refuses("a once that is no list", "daukle.toml", 'publish.github-release.once names no file', "once"),
   refuses("a member that is no path", { "a", 7 }, "publish.github-release.files[2] must be a file path"),
   refuses("a label", { "app.jar#Application" }, 'holds "app.jar#Application"'),
   refuses("a path above the project", { "../../../../app.jar" }, "outside the project"),
@@ -52,7 +60,7 @@ return {
   refuses("a path on a drive", { "C:\\app.jar" }, "outside the project", "files", WINDOWS),
   { name = "refuses one name for two files", check = function()
     local first = read({ "a/app.jar" })
-    local second = read({ "b/app.jar" })
+    local second = read({ "b/app.jar" }, LINUX, "once")
     return expect.contains(files.repeated_name("publish.github-release", { first, second }),
                            'names two files "app.jar"')
   end },
