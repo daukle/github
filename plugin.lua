@@ -1,4 +1,5 @@
-daukle.plugin{ api = 2, uses = { "fetch", "cache", "env", "parse", "exec", "provision" },
+daukle.plugin{ api = 2, uses = { "fetch", "cache", "env", "parse", "exec", "provision",
+                               "tool", "digest", "json_parse" },
               env = { "DAUKLE_TOKEN", "GITHUB_TOKEN" } }
 
 --- The replacement is a function so a version containing "%" is not read as a
@@ -58,6 +59,7 @@ daukle.source{
 --- the three core gaps model A would need.
 local gh = daukle.require("lib/gh")
 local files = daukle.require("lib/files")
+local release = daukle.require("lib/release")
 
 local KEYS = { "repo", "tokenEnv", "tag", "files", "notes" }
 
@@ -104,7 +106,7 @@ local function raise(problem)
   if problem ~= nil then error(problem, 0) end
 end
 
-local function paths_of(context)
+local function files_of(context)
   local publisher = "publish." .. context.publish.name
   local found, problem = files.read{
     publisher = publisher, key = "files", declared = context.publish.config.files, version = context.version,
@@ -112,9 +114,7 @@ local function paths_of(context)
   }
   raise(problem)
   raise(files.repeated_name(publisher, { found }))
-  local paths = {}
-  for index, file in ipairs(found) do paths[index] = file.path end
-  return paths
+  return found
 end
 
 local function token_of(name, config)
@@ -135,28 +135,28 @@ local function provision_gh(context)
   return root:tool(pick.executable)
 end
 
-local function release_exists(tool, repo, tag, token)
-  local probe = daukle.exec(tool, { "release", "view", tag, "--repo", repo },
-                            { check = false, capture = true, env = { GH_TOKEN = token } })
-  return probe.code == 0
+local function pause_on(host)
+  local options = { capture = true, check = false }
+  if host.os == "windows" then
+    daukle.exec(daukle.tool("ping"), { "-n", "3", "127.0.0.1" }, options)
+  else
+    daukle.exec(daukle.tool("sleep"), { "2" }, options)
+  end
 end
 
---[[ Which command runs is the forge's answer and not a key: "create" fails if
-     the release exists and "upload" fails if it does not, so asking the user to
-     state it would be asking them for something gh already knows. --clobber
-     because re-publishing the same asset is the ordinary case for a release
-     that is being added to. ]]
-local function publish_to_a_release(tool, repo, tag, notes, files, token)
-  local options = { env = { GH_TOKEN = token } }
-  if release_exists(tool, repo, tag, token) then
-    local argv = { "release", "upload", tag, "--repo", repo, "--clobber" }
-    for index = 1, #files do argv[#argv + 1] = files[index] end
-    daukle.exec(tool, argv, options)
-    return
-  end
-  local argv = { "release", "create", tag, "--repo", repo, "--notes", notes }
-  for index = 1, #files do argv[#argv + 1] = files[index] end
-  daukle.exec(tool, argv, options)
+local function gh_for(context, token)
+  local tool = provision_gh(context)
+  return {
+    run = function(argv)
+      return daukle.exec(tool, argv, { check = false, capture = true, env = { GH_TOKEN = token } })
+    end,
+    parse = daukle.json_parse,
+    pause = function() pause_on(context.host) end,
+  }
+end
+
+local function digest_each(list)
+  for _, file in ipairs(list) do file.digest = daukle.digest(file.in_project) end
 end
 
 daukle.publisher{
@@ -171,13 +171,13 @@ daukle.publisher{
 
     local tag = substitute_version(optional_publish_string(name, config, "tag", "{version}"),
                                    context.version)
-    -- gh opens an editor when a release is created with no body, which in CI is
-    -- a job that hangs rather than one that fails, so there is always a note.
     local notes = optional_publish_string(name, config, "notes",
                                           context.project .. " " .. context.version)
-    local paths = paths_of(context)
+    local list = files_of(context)
     local token = token_of(name, config)
 
-    publish_to_a_release(provision_gh(context), repo, tag, notes, paths, token)
+    digest_each(list)
+    raise(release.publish{ gh = gh_for(context, token), repo = repo, tag = tag, notes = notes,
+                           host = context.host.os .. " " .. context.host.arch, files = list })
   end,
 }

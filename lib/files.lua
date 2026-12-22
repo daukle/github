@@ -1,4 +1,4 @@
---- Reads a list of files a manifest publishes: name on the release and place in the project.
+--- Reads a list of files a manifest publishes: name on the release, place in the project, owner.
 --- Answers a problem instead of raising, because the sandbox has no pcall for a test to catch it.
 
 local function interpolate(template, values)
@@ -13,6 +13,10 @@ end
 local function placeholders_of(request)
   return { version = request.version, os = request.host.os, arch = request.host.arch },
          "{version}, {os} and {arch}"
+end
+
+local function owner_of(request)
+  return request.host.os .. " " .. request.host.arch
 end
 
 local function with_slashes(path, host)
@@ -48,9 +52,15 @@ local function glob(where, path)
          .. ' every file and interpolate a version with {version}'
 end
 
+local function label(where, path)
+  if path:find("#", 1, true) == nil then return nil end
+  return where .. ' holds "' .. path .. '". gh reads what follows a "#" as the label, which is where'
+         .. ' the host that uploaded a file is written'
+end
+
 local function read_one(request, path)
   local where = request.publisher .. "." .. request.key
-  local problem = glob(where, path)
+  local problem = glob(where, path) or label(where, path)
   if problem ~= nil then return nil, problem end
 
   local values, taken = placeholders_of(request)
@@ -63,9 +73,11 @@ local function read_one(request, path)
   local slashed = with_slashes(named, request.host)
   local in_project = not is_absolute(slashed) and resolve(request.directory, slashed) or nil
   if in_project == nil then
-    return nil, where .. ' holds "' .. path .. '", which is outside the project'
+    return nil, where .. ' holds "' .. path .. '", which is outside the project. What arrives on the'
+                .. ' release is compared with the local file, and daukle reads none out there'
   end
-  return { path = named, name = in_project:match("[^/]+$"), in_project = in_project }
+  return { path = named, name = in_project:match("[^/]+$"), in_project = in_project,
+           owner = owner_of(request) }
 end
 
 local function read(request)

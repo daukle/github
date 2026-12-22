@@ -19,3 +19,6 @@ tokenEnv = "DAUKLE_PUBLISH_PROBE_TOKEN"
 [plugins]
 toolchain = "./fixtures/toolchain.lua"
 publisher = "./plugins"
+
+[tasks."publish:github-release"]
+dependsOn = ["fixture:jar"]

@@ -2,15 +2,13 @@
 # Every case runs against a real daukle, and the one that composes a command
 # provisions a real gh. A stub of either would be testing the stub.
 #
-# NOTHING HERE PUBLISHES, on any runner, ever. The composing case points --repo
-# at a repository that does not exist, so the argv is asserted from daukle's own
-# --verbose trace before anything leaves the machine and the call then fails at
-# the API with nothing to have written to.
+# NOTHING HERE PUBLISHES, on any runner, ever. The composing case points at a
+# repository that does not exist, with a token GitHub answers with 401, and
+# asserts the first command from daukle's own --verbose trace. What follows a
+# first look is in test/unit, against a GitHub made of Lua.
 #
 # A case carrying "needs-tools" provisions about 15 MB of gh and is skipped
-# unless DAUKLE_PUBLISH_E2E=1. CI sets it on every runner: composing the right
-# command is the whole of what this plugin does, and a run that skipped it
-# proved only that bad input is refused.
+# unless DAUKLE_PUBLISH_E2E=1, which CI sets on every runner.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)

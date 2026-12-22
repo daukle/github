@@ -27,15 +27,15 @@ end
 return {
   reads("app-{version}-{os}-{arch}.jar",
         { path = "app-1.2.0-linux-x86_64.jar", name = "app-1.2.0-linux-x86_64.jar",
-          in_project = "build/daukle/java/app-1.2.0-linux-x86_64.jar" }),
+          in_project = "build/daukle/java/app-1.2.0-linux-x86_64.jar", owner = "linux x86_64" }),
   reads("libs/app.jar", { path = "libs/app.jar", name = "app.jar",
-                          in_project = "build/daukle/java/libs/app.jar" }),
+                          in_project = "build/daukle/java/libs/app.jar", owner = "linux x86_64" }),
   reads("./app.jar", { path = "./app.jar", name = "app.jar",
-                       in_project = "build/daukle/java/app.jar" }),
+                       in_project = "build/daukle/java/app.jar", owner = "linux x86_64" }),
   reads("../../../daukle.toml", { path = "../../../daukle.toml", name = "daukle.toml",
-                                  in_project = "daukle.toml" }),
+                                  in_project = "daukle.toml", owner = "linux x86_64" }),
   reads("libs\\app.jar", { path = "libs\\app.jar", name = "app.jar",
-                           in_project = "build/daukle/java/libs/app.jar" }, WINDOWS),
+                           in_project = "build/daukle/java/libs/app.jar", owner = "windows x86_64" }, WINDOWS),
   { name = "keeps a version that looks like a placeholder", check = function()
     local found = files.read{ publisher = "p", key = "files", declared = { "a-{version}" }, version = "{os}%1",
                               host = LINUX, directory = "d" }
@@ -46,6 +46,7 @@ return {
   refuses("a glob", { "*.jar" }, "there are no globs here"),
   refuses("an empty list", {}, 'naming at least one file to upload'),
   refuses("a member that is no path", { "a", 7 }, "publish.github-release.files[2] must be a file path"),
+  refuses("a label", { "app.jar#Application" }, 'holds "app.jar#Application"'),
   refuses("a path above the project", { "../../../../app.jar" }, "outside the project"),
   refuses("a path from the root", { "/tmp/app.jar" }, "outside the project"),
   refuses("a path on a drive", { "C:\\app.jar" }, "outside the project", "files", WINDOWS),

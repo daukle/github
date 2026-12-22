@@ -24,9 +24,10 @@ whatever token the surrounding CI happens to export.
 
 ## Publishing to a GitHub release
 
-The publisher takes files a toolchain built and uploads them as assets on a GitHub release, through
-a `gh` it provisions and pins by sha256. Your repository holds `daukle.toml` and sources, and no
-publishing plugin, no `gh` on the host and no token in any file.
+The publisher takes files a toolchain built and uploads them as assets on a GitHub release, from one
+machine or from several at once, through a `gh` it provisions and pins by sha256. Your repository
+holds `daukle.toml` and sources, and no publishing plugin, no `gh` on the host and no token in any
+file.
 
 ```toml
 [toolchains.java]
@@ -64,34 +65,43 @@ message for a missing token says nothing about which variable daukle looked in.
 
 ### Which command runs is the forge's answer, not a key
 
-`gh release create` fails if the release exists and `gh release upload` fails if it does not, so
+A release is created if there is none and added to if there is one, so
 asking you to state which one applies would be asking for something the forge already knows. The
-step looks first, then creates the release or adds to it with `--clobber`.
+step looks first. A new release is a draft until its files have arrived, and only then public; in an
+existing one it replaces only a file this host uploaded or one that names no host. Several hosts may
+do this at once: they agree on one draft, and the host that opened it publishes it.
 
-A release created here always carries a note, defaulting to the project and version, because `gh`
-opens an editor when a release is created with no body, and in CI that is a job that hangs rather
-than one that fails.
+**A file that did not arrive is a failure.** After an upload the sha256 GitHub reports for each file
+is compared with the local one, for up to a minute, and a difference is an error naming the file.
+
+A release created here always carries a note, defaulting to the project and version.
+
+### Several hosts, one release
+
+**Give each host's file its own name**, with `{os}` and `{arch}` in `files`: `greeter-{os}-{arch}.zip`
+is `greeter-linux-x86_64.zip` on Linux. A release holds one file of a name, so each file's label says
+who uploaded it, as in `greeter.zip (linux x86_64)`, and a host that finds its name taken by another
+stops and says so. The same host replaces its own file as often as it likes.
 
 ### There are no globs
 
 daukle runs no shell, so `build/libs/*.jar` reaches `gh` as a literal asterisk. Spell every file,
-and interpolate a version with `{version}`, which is substituted in `files` and in `tag` from the
-manifest's own `version`. An asterisk is refused with that sentence rather than left to `gh`.
+and interpolate a version with `{version}`, which is substituted in `files` and `tag` from
+the manifest's own `version`. An asterisk is refused with that sentence rather than left to `gh`.
 
 | key | meaning |
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory and inside the project. Takes `{version}`, and `{os}` and `{arch}` as daukle spells the host |
+| `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. Takes `{version}`, `{os}` and `{arch}` |
 | `tag` | the tag to create or add to, `{version}` interpolated. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the variable holding the token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
 
 ### What it does not do
 
-**It does not check that a file exists**, and cannot: there is no listing verb, `daukle.read` raises
-rather than returning nothing, and the sandbox has no `pcall`, so the only route is to let `gh`
-report it. It reports it before contacting GitHub.
+**It does not hand a file from one host to another.** A file published from Windows is replaced from
+Windows; publishing it again from Linux is refused until it is deleted on the release.
 
 **It does not publish to Maven, or to GitHub Packages.** A second destination is a second publisher.
 

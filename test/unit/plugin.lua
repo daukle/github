@@ -4,8 +4,9 @@ daukle.toolchain{ name = "unit", generate = function() return {} end }
 
 local SUITES = {
   files_test = daukle.require("tests/files_test"),
+  release_test = daukle.require("tests/release_test"),
 }
-local SUITE_ORDER = { "files_test" }
+local SUITE_ORDER = { "files_test", "release_test" }
 
 daukle.task{
   name = "unit:test",

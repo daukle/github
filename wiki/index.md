@@ -80,10 +80,18 @@ there.
 | --- | --- |
 | `from` | core's own, required: the toolchain whose derived directory the step runs in |
 | `repo` | `owner/name` to release into. Required, and never guessed from the project id, which only resembles one |
-| `files` | the files to upload, each spelled exactly, relative to that derived directory and inside the project. `{version}`, `{os}` and `{arch}` are interpolated |
+| `files` | the files each host uploads, each spelled exactly, relative to that derived directory and inside the project. `{version}`, `{os}` and `{arch}` are interpolated |
 | `tag` | the tag to create or add to. Defaults to `{version}` |
 | `tokenEnv` | the NAME of the environment variable holding the token, never a token. Defaults to `GITHUB_TOKEN` |
 | `notes` | the release body, used only when the release is created. Defaults to `<project> <version>` |
+
+## Several hosts, one release
+
+Name each host's file apart with `{os}` and `{arch}`. A file's label on the release says which host
+uploaded it, and a host that finds its name taken by another stops.
+
+After each upload the sha256 GitHub reports is compared with the local file, and a difference fails
+the publish.
 
 ## The token
 
@@ -100,8 +108,8 @@ file; an asterisk is refused with that reason rather than passed on.
 ## What it cannot show you
 
 **No test here publishes anything**, so "it uploads" is proven by use and not by the suite: the
-cases assert the exact command from daukle's own trace, against a repository that does not exist.
-`gh` checks the files before it contacts GitHub, so those runs make no network call at all.
+cases run against a repository that does not exist with a token GitHub refuses, and against a GitHub
+made of Lua.
 
 **It pins one `gh`**, not a range: which Gradle or JDK a project builds with is the project's
 decision, while `gh` is this plugin's own implementation detail and nothing you write names it.

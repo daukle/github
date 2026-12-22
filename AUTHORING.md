@@ -133,13 +133,46 @@ into `plugin.lua`, and it is why this table's shape differs from `daukle/java`'s
 `daukle.require("lib/gh")` needs no entry. `daukle/java` exports `lib/jdks` because `daukle/gradle`
 consumes it; nothing consumes this table, and it is an implementation detail rather than a surface.
 
-## Create versus upload is decided by looking
+## Several hosts and one release (`lib/release.lua`)
 
-`gh release create` fails if the release exists; `gh release upload` fails if it does not. The step
-runs `release view` first with `check = false`, which returns the exit code instead of raising, and
-branches on it. **`check = false` is what makes this possible at all**: there is no `pcall` in the
-sandbox, so a raising exec could not be recovered from and the plugin would have had to ask the user
-which command to run.
+Every call runs with `check = false`, which returns the exit code instead of raising, since the
+sandbox has no `pcall`. A look that fails is reported and nothing is created: guessing "no release"
+would make a second one.
+
+**`gh release create` loses files when several hosts run it, in two ways.** It creates a draft, fills
+it and publishes it. Measured 2026-10-28 with three processes on one machine: whoever publishes
+second fails, and gh deletes its draft with the files in it. Measured 2026-12-22 with three runners:
+when two hosts publish in the same second, **GitHub accepts both, and two releases carry one tag**.
+gh exits 0 on each host, and only one of the releases answers under the tag. That happened in two
+rounds of four, so falling back to `upload` on gh's messages cannot be the whole answer.
+
+So hosts settle on one draft before anything is public:
+
+1. A host that finds no release creates an **empty draft**, titled `<tag> (<os> <arch>)`.
+2. It lists the releases of the tag until **its own draft is among them**. GitHub's listing lags: a
+   host was shown another's draft and not the one it had just created (2026-12-22). A listing that
+   shows its own shows every older one.
+3. **The oldest draft, by id, is the one all hosts keep.** A host whose own is younger removes it.
+4. Every host uploads to the kept draft, and the host its title names publishes it.
+
+The kept draft is never deleted, so a file in it is safe. If its host fails, it stays a draft, and
+running that host again publishes it. A draft without such a title is held back by a person,
+and is only added to.
+
+**Everything goes through `gh api` by release id.** `gh release` finds a release by its tag, and
+while several hosts each have a draft it uploads to any of them.
+
+**The guard is the asset's label**, `<name> (<os> <arch>)`. It is read
+before the upload and again after it. In between, GitHub is the guard: it refuses a name taken since
+the look with a bare 422, or a 404 while the other upload is still running, and the listing then says
+whose it is. If the host that lost the name is the one to publish, the release stays a draft. Measured 2026-12-22 with gh 2.102.0:
+a label comes back exactly, and each asset's `digest` is there at the first look after the upload.
+GitHub renames a file it does not like (`b c.jar` is served as `b.c.jar`) and keeps the label, so a
+file is found by either. **Two machines with one system and architecture are one host to it**: a
+second Linux x86_64 job replaces the file of the first, as a re-run does.
+
+**There is no clock in the sandbox**, so "a minute" is 20 looks two seconds apart, and the pause is
+the host's own `sleep`, or `ping` on Windows, which ships no program that sleeps without a console.
 
 ## The publisher's tests, and what they deliberately do not cover
 
@@ -148,15 +181,15 @@ which command to run.
 publishes, **fails on a row it cannot parse** rather than skipping it, and both negative controls
 were run: a wrong digest fails, and a row with no digest fails to parse.
 
-**NOTHING PUBLISHES, on any runner, ever.** The composing case asserts the argv from daukle's own
-`--verbose` trace, which is printed before the exec, with `--repo` naming a repository that does not
-exist.
+**NOTHING PUBLISHES, on any runner, ever.** The composing case asserts the first command from
+daukle's own `--verbose` trace, which is printed before the exec, naming a repository that does not
+exist and a token GitHub answers with 401.
 
-**Measured while writing that case, and it makes the case safer than designed**: `gh` validates the
-asset file locally *before* contacting GitHub (`no matches found for 'greeter.jar'`), so the case
-fails without a single network call. **What that also means is that no test reaches the API**, so
-"the command is well formed enough for GitHub to answer it" is unverified here, and so is any
-upload. The first real upload will be a release of something, under the STOP point.
+**What two hosts do to each other is tested in `test/unit/`**, plain Lua run inside daukle:
+`lib/release.lua` is handed its `gh`, so `fake_github.lua` stands in for GitHub and acts as the second
+host between two calls. Both modules answer a problem instead of raising, because a test in the
+sandbox could not catch it. That fake is only as good as the measurements above, so the real thing is
+measured on `daukle/sandbox` with three runners, by hand.
 
 **A case's `expect-error.txt` holds ONE clause, not several.** The harness reads the whole file and
 greps `-F`, which treats several lines as alternatives, so a two-line file asserts an OR while

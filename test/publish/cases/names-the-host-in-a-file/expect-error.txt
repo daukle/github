@@ -1,1 +1,1 @@
-[example/greeter 1.0.0] greeter-1.0.0-@OS@-@ARCH@.jar
+build/daukle/fixture/greeter-1.0.0-@OS@-@ARCH@.jar"
